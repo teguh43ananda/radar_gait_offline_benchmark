@@ -183,6 +183,46 @@ TRAJECTORY_AUDIT_SAMPLE_COLUMNS = [
     "segment_duration_max_s",
 ]
 
+GAIT_SIGNAL_AUDIT_SAMPLE_COLUMNS = [
+    "run_id",
+    "trial_id",
+    "subject_id",
+    "raw_trial_no",
+    "raw_file_path",
+
+    "method",
+    "config_id",
+    "signal_mode",
+
+    "status",
+    "error_message",
+
+    "t_step_min_sec",
+    "prominence_iqr_factor",
+
+    "n_segments",
+    "n_segments_processed",
+    "n_valid_signal_samples",
+
+    "dt_median_s",
+    "eps_move",
+
+    "v_parallel_mean",
+    "v_parallel_time_weighted",
+    "v_xy_magnitude_mean",
+    "v_xyz_magnitude_mean",
+
+    "v_sig_mean",
+    "v_sig_median",
+    "v_sig_iqr",
+
+    "prominence_threshold_mean",
+    "min_peak_distance_samples_mean",
+
+    "n_peak_candidates",
+    "n_detected_steps_total",
+]
+
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
     Convert dataclass or dict-like record to dictionary.

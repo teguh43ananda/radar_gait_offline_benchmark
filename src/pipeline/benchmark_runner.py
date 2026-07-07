@@ -12,6 +12,7 @@ from src.io.radar_csv_loader import audit_radar_csv, load_radar_csv
 from src.io.result_writer import (
     AUDIT_FILE_AVAILABILITY_COLUMNS,
     DBSCAN_AUDIT_SAMPLE_COLUMNS,
+    GAIT_SIGNAL_AUDIT_SAMPLE_COLUMNS,
     GMF_AUDIT_SAMPLE_COLUMNS,
     PREPROCESSING_GRID_AUDIT_SAMPLE_COLUMNS,
     ROI_AUDIT_SAMPLE_COLUMNS,
@@ -39,6 +40,11 @@ from src.preprocessing.gmf import GmfConfig, apply_gmf_to_trial
 from src.preprocessing.spatial_filter import (
     SpatialRoiConfig,
     apply_spatial_roi_filter,
+)
+
+from src.gait.gait_signal import (
+    GaitSignalConfig,
+    build_gait_signal_from_trajectory,
 )
 
 from src.trajectory.trajectory_builder import (
@@ -229,6 +235,23 @@ def _build_trajectory_config(context: RunContext) -> TrajectoryConfig:
 
     return TrajectoryConfig.from_dict(gait_config_dict)
 
+def _build_gait_signal_config(context: RunContext) -> GaitSignalConfig:
+    """
+    Build gait signal config from:
+    - configs/gait_extraction.yaml
+    - configs/signal_modes.yaml
+    """
+    gait_config_path = context.project_root / "configs" / "gait_extraction.yaml"
+    signal_modes_path = context.project_root / "configs" / "signal_modes.yaml"
+
+    gait_config_dict = load_yaml_file(gait_config_path)
+    signal_modes_dict = load_yaml_file(signal_modes_path)
+
+    return GaitSignalConfig.from_dict(
+        gait_config=gait_config_dict,
+        signal_modes_config=signal_modes_dict,
+    )
+
 def _make_trajectory_failure_record(
     context: RunContext,
     row,
@@ -275,6 +298,58 @@ def _make_trajectory_failure_record(
 
         "segment_duration_mean_s": pd.NA,
         "segment_duration_max_s": pd.NA,
+    }
+
+def _make_gait_signal_failure_record(
+    context: RunContext,
+    row,
+    method: str,
+    config_id: str,
+    signal_mode: str,
+    gait_signal_config: GaitSignalConfig,
+    exc: Exception,
+) -> dict:
+    """
+    Build gait signal audit failure record.
+    """
+    return {
+        "run_id": context.run_id,
+        "trial_id": row.trial_id,
+        "subject_id": row.subject_id,
+        "raw_trial_no": row.raw_trial_no,
+        "raw_file_path": row.raw_file_path,
+
+        "method": method,
+        "config_id": config_id,
+        "signal_mode": signal_mode,
+
+        "status": "gait_signal_failed",
+        "error_message": f"{type(exc).__name__}: {exc}",
+
+        "t_step_min_sec": gait_signal_config.t_step_min_sec,
+        "prominence_iqr_factor": gait_signal_config.prominence_iqr_factor,
+
+        "n_segments": 0,
+        "n_segments_processed": 0,
+        "n_valid_signal_samples": 0,
+
+        "dt_median_s": pd.NA,
+        "eps_move": pd.NA,
+
+        "v_parallel_mean": pd.NA,
+        "v_parallel_time_weighted": pd.NA,
+        "v_xy_magnitude_mean": pd.NA,
+        "v_xyz_magnitude_mean": pd.NA,
+
+        "v_sig_mean": pd.NA,
+        "v_sig_median": pd.NA,
+        "v_sig_iqr": pd.NA,
+
+        "prominence_threshold_mean": pd.NA,
+        "min_peak_distance_samples_mean": pd.NA,
+
+        "n_peak_candidates": 0,
+        "n_detected_steps_total": 0,
     }
 
 def _make_preprocessing_grid_record(
@@ -642,6 +717,169 @@ def _run_trajectory_audit_sample(
 
     return output_path
 
+def _run_gait_signal_audit_sample(
+    context: RunContext,
+    audit_df: pd.DataFrame,
+    sample_size: int = 5,
+) -> Path:
+    """
+    Run gait signal and step detection smoke test.
+
+    Expected rows:
+    sample_size × 2 baseline methods × 2 signal modes
+
+    With sample_size=5:
+    5 trials × 2 methods × 2 signal modes = 20 rows
+    """
+    roi_config_path = context.project_root / "configs" / "spatial_filter.yaml"
+    roi_config_dict = load_yaml_file(roi_config_path)
+    roi_config = SpatialRoiConfig.from_dict(roi_config_dict)
+
+    gmf_config = _build_baseline_gmf_config(context)
+    dbscan_config = _build_baseline_dbscan_config(context)
+
+    trajectory_config = _build_trajectory_config(context)
+    gait_signal_config = _build_gait_signal_config(context)
+
+    success_df = audit_df.loc[audit_df["status"] == "success"].head(sample_size)
+
+    records: list[dict] = []
+
+    for row in success_df.itertuples(index=False):
+        raw_df = load_radar_csv(row.raw_file_path)
+        roi_result = apply_spatial_roi_filter(raw_df, roi_config)
+
+        method_inputs = []
+
+        # Baseline GMF retained points
+        try:
+            gmf_result = apply_gmf_to_trial(
+                roi_df=roi_result.roi_df,
+                config=gmf_config,
+            )
+
+            gmf_trajectory = build_trajectory_from_retained_points(
+                raw_df=raw_df,
+                retained_df=gmf_result.retained_df,
+                config=trajectory_config,
+            )
+
+            method_inputs.append(
+                {
+                    "method": "GMF",
+                    "config_id": gmf_config.config_id,
+                    "trajectory_df": gmf_trajectory.trajectory_df,
+                }
+            )
+
+        except Exception as exc:
+            for signal_mode in gait_signal_config.signal_modes:
+                records.append(
+                    _make_gait_signal_failure_record(
+                        context=context,
+                        row=row,
+                        method="GMF",
+                        config_id=gmf_config.config_id,
+                        signal_mode=signal_mode,
+                        gait_signal_config=gait_signal_config,
+                        exc=exc,
+                    )
+                )
+
+        # Baseline DBSCAN retained points
+        try:
+            dbscan_result = apply_dbscan_to_trial(
+                roi_df=roi_result.roi_df,
+                config=dbscan_config,
+            )
+
+            dbscan_trajectory = build_trajectory_from_retained_points(
+                raw_df=raw_df,
+                retained_df=dbscan_result.retained_df,
+                config=trajectory_config,
+            )
+
+            method_inputs.append(
+                {
+                    "method": "DBSCAN",
+                    "config_id": dbscan_config.config_id,
+                    "trajectory_df": dbscan_trajectory.trajectory_df,
+                }
+            )
+
+        except Exception as exc:
+            for signal_mode in gait_signal_config.signal_modes:
+                records.append(
+                    _make_gait_signal_failure_record(
+                        context=context,
+                        row=row,
+                        method="DBSCAN",
+                        config_id=dbscan_config.config_id,
+                        signal_mode=signal_mode,
+                        gait_signal_config=gait_signal_config,
+                        exc=exc,
+                    )
+                )
+
+        for method_input in method_inputs:
+            for signal_mode in gait_signal_config.signal_modes:
+                try:
+                    gait_signal_result = build_gait_signal_from_trajectory(
+                        trajectory_df=method_input["trajectory_df"],
+                        signal_mode=signal_mode,
+                        config=gait_signal_config,
+                    )
+
+                    records.append(
+                        {
+                            "run_id": context.run_id,
+                            "trial_id": row.trial_id,
+                            "subject_id": row.subject_id,
+                            "raw_trial_no": row.raw_trial_no,
+                            "raw_file_path": row.raw_file_path,
+
+                            "method": method_input["method"],
+                            "config_id": method_input["config_id"],
+                            "signal_mode": signal_mode,
+
+                            "status": "success",
+                            "error_message": "",
+
+                            **asdict(gait_signal_result.diagnostics),
+                        }
+                    )
+
+                except Exception as exc:
+                    records.append(
+                        _make_gait_signal_failure_record(
+                            context=context,
+                            row=row,
+                            method=method_input["method"],
+                            config_id=method_input["config_id"],
+                            signal_mode=signal_mode,
+                            gait_signal_config=gait_signal_config,
+                            exc=exc,
+                        )
+                    )
+
+    output_path = context.metadata_dir / "gait_signal_audit_sample.csv"
+
+    write_records_csv(
+        records=records,
+        output_path=output_path,
+        columns=GAIT_SIGNAL_AUDIT_SAMPLE_COLUMNS,
+    )
+
+    append_run_log(
+        context,
+        (
+            f"Gait signal audit sample written: {output_path} "
+            f"({len(records)} rows)."
+        ),
+    )
+
+    return output_path
+
 def _run_gmf_audit_sample(
     context: RunContext,
     audit_df: pd.DataFrame,
@@ -887,6 +1125,12 @@ def run_dataset_audit(context: RunContext) -> dict:
         sample_size=5,
     )
 
+    gait_signal_audit_sample_path = _run_gait_signal_audit_sample(
+        context=context,
+        audit_df=audit_df,
+        sample_size=5,
+    )
+
     status_counts = {
         str(k): int(v) for k, v in audit_df["status"].value_counts().to_dict().items()
     }
@@ -904,6 +1148,7 @@ def run_dataset_audit(context: RunContext) -> dict:
         "dbscan_audit_sample_file": str(dbscan_audit_sample_path),
         "preprocessing_grid_audit_sample_file": str(preprocessing_grid_audit_sample_path),
         "trajectory_audit_sample_file": str(trajectory_audit_sample_path),
+        "gait_signal_audit_sample_file": str(gait_signal_audit_sample_path),
     }
 
     write_json_file(

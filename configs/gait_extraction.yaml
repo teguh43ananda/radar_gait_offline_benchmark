@@ -16,3 +16,12 @@ features:
 evaluation_metrics:
   - MAE
   - RMSE
+
+trajectory:
+  centroid_method: "median"
+  miss_fill_max: 2
+  miss_break_min: 3
+
+gait_signal:
+  t_step_min_sec: 0.25
+  prominence_iqr_factor: 0.5
