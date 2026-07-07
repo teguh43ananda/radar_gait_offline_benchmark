@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
 from tqdm import tqdm
 
 from src.io.manifest_loader import load_trial_manifest, summarize_manifest
-from dataclasses import asdict
-
 from src.io.radar_csv_loader import audit_radar_csv, load_radar_csv
 from src.io.result_writer import (
     AUDIT_FILE_AVAILABILITY_COLUMNS,
+    GMF_AUDIT_SAMPLE_COLUMNS,
     ROI_AUDIT_SAMPLE_COLUMNS,
     write_records_csv,
 )
@@ -26,12 +26,16 @@ from src.pipeline.run_manager import (
     resolve_project_path,
     write_json_file,
 )
+from src.preprocessing.gmf import GmfConfig, apply_gmf_to_trial
 from src.preprocessing.spatial_filter import (
     SpatialRoiConfig,
     apply_spatial_roi_filter,
 )
 
-def _load_manifest_and_split(context: RunContext) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+
+def _load_manifest_and_split(
+    context: RunContext,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Load manifest and split definition, then attach split to manifest.
     """
@@ -74,6 +78,7 @@ def _load_manifest_and_split(context: RunContext) -> tuple[pd.DataFrame, pd.Data
     )
 
     return manifest_df, split_df, manifest_with_split_df
+
 
 def _run_roi_audit_sample(
     context: RunContext,
@@ -150,15 +155,121 @@ def _run_roi_audit_sample(
 
     return output_path
 
+
+def _build_baseline_gmf_config(context: RunContext) -> GmfConfig:
+    """
+    Build baseline GMF config for smoke test.
+
+    Baseline follows the previous experiment style:
+    N_min = 5
+    alpha = 0.99
+    """
+    gmf_config_path = context.project_root / "configs" / "gmf_grid.yaml"
+    gmf_config_dict = load_yaml_file(gmf_config_path)
+
+    return GmfConfig.from_dict(
+        config=gmf_config_dict,
+        N_min=5,
+        alpha=0.99,
+    )
+
+
+def _run_gmf_audit_sample(
+    context: RunContext,
+    audit_df: pd.DataFrame,
+    sample_size: int = 5,
+) -> Path:
+    """
+    Run GMF smoke test on the first successful audited files.
+
+    This test verifies:
+    raw CSV -> ROI -> GMF inliers
+
+    It does not compute trajectory or gait features.
+    """
+    roi_config_path = context.project_root / "configs" / "spatial_filter.yaml"
+    roi_config_dict = load_yaml_file(roi_config_path)
+    roi_config = SpatialRoiConfig.from_dict(roi_config_dict)
+
+    gmf_config = _build_baseline_gmf_config(context)
+
+    success_df = audit_df.loc[audit_df["status"] == "success"].head(sample_size)
+
+    records: list[dict] = []
+
+    for row in success_df.itertuples(index=False):
+        base_record = {
+            "run_id": context.run_id,
+            "trial_id": row.trial_id,
+            "subject_id": row.subject_id,
+            "raw_trial_no": row.raw_trial_no,
+            "raw_file_path": row.raw_file_path,
+            "method": "GMF",
+            "config_id": gmf_config.config_id,
+            "gmf_N_min": gmf_config.N_min,
+            "gmf_alpha": gmf_config.alpha,
+            "gmf_chi2_threshold": gmf_config.chi2_threshold,
+        }
+
+        try:
+            raw_df = load_radar_csv(row.raw_file_path)
+            roi_result = apply_spatial_roi_filter(raw_df, roi_config)
+            gmf_result = apply_gmf_to_trial(
+                roi_df=roi_result.roi_df,
+                config=gmf_config,
+            )
+
+            record = {
+                **base_record,
+                "status": "success",
+                "error_message": "",
+                **asdict(gmf_result.diagnostics),
+            }
+
+        except Exception as exc:
+            record = {
+                **base_record,
+                "status": "gmf_audit_failed",
+                "error_message": f"{type(exc).__name__}: {exc}",
+                "frames_total": 0,
+                "frames_roi_valid": 0,
+                "frames_gmf_valid": 0,
+                "N_roi_total": 0,
+                "N_retained_total": 0,
+                "retained_point_ratio_mean": pd.NA,
+                "retained_point_ratio_median": pd.NA,
+                "gmf_conf_mean": pd.NA,
+                "gmf_conf_median": pd.NA,
+                "dmu_med": pd.NA,
+                "dmu_p95": pd.NA,
+            }
+
+        records.append(record)
+
+    output_path = context.metadata_dir / "gmf_audit_sample.csv"
+
+    write_records_csv(
+        records=records,
+        output_path=output_path,
+        columns=GMF_AUDIT_SAMPLE_COLUMNS,
+    )
+
+    append_run_log(context, f"GMF audit sample written: {output_path}")
+
+    return output_path
+
+
 def run_dataset_audit(context: RunContext) -> dict:
     """
     Run full dataset audit.
 
-    Current Phase 1C scope:
+    Current Phase 3A scope:
     - load manifest
     - load split
     - check every raw radar CSV in manifest
     - write audit_file_availability.csv
+    - write ROI audit sample
+    - write GMF audit sample
     """
     append_run_log(context, "Dataset audit started.")
     append_run_log(context, "Loading manifest and split definition.")
@@ -199,6 +310,12 @@ def run_dataset_audit(context: RunContext) -> dict:
         sample_size=5,
     )
 
+    gmf_audit_sample_path = _run_gmf_audit_sample(
+        context=context,
+        audit_df=audit_df,
+        sample_size=5,
+    )
+
     status_counts = {
         str(k): int(v) for k, v in audit_df["status"].value_counts().to_dict().items()
     }
@@ -212,6 +329,7 @@ def run_dataset_audit(context: RunContext) -> dict:
         "n_failed": int((audit_df["status"] != "success").sum()),
         "audit_file": str(audit_output_path),
         "roi_audit_sample_file": str(roi_audit_sample_path),
+        "gmf_audit_sample_file": str(gmf_audit_sample_path),
     }
 
     write_json_file(

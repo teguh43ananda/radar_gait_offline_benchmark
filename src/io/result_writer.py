@@ -49,6 +49,31 @@ ROI_AUDIT_SAMPLE_COLUMNS = [
     "z_max_observed",
 ]
 
+GMF_AUDIT_SAMPLE_COLUMNS = [
+    "run_id",
+    "trial_id",
+    "subject_id",
+    "raw_trial_no",
+    "raw_file_path",
+    "method",
+    "config_id",
+    "gmf_N_min",
+    "gmf_alpha",
+    "gmf_chi2_threshold",
+    "status",
+    "error_message",
+    "frames_total",
+    "frames_roi_valid",
+    "frames_gmf_valid",
+    "N_roi_total",
+    "N_retained_total",
+    "retained_point_ratio_mean",
+    "retained_point_ratio_median",
+    "gmf_conf_mean",
+    "gmf_conf_median",
+    "dmu_med",
+    "dmu_p95",
+]
 
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
