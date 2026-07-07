@@ -85,6 +85,7 @@ def run_audit_mode(run_dir: str | None = None) -> None:
     print(f"- {context.metadata_dir / 'gmf_audit_sample.csv'}")  
     print(f"- {context.metadata_dir / 'dbscan_audit_sample.csv'}")  
     print(f"- {context.metadata_dir / 'preprocessing_grid_audit_sample.csv'}")
+    print(f"- {context.metadata_dir / 'trajectory_audit_sample.csv'}")
     print(f"- {context.logs_dir / 'run_log.txt'}")
 
 

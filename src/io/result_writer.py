@@ -146,6 +146,43 @@ PREPROCESSING_GRID_AUDIT_SAMPLE_COLUMNS = [
     "dbscan_selected_cluster_size_mean",
 ]
 
+TRAJECTORY_AUDIT_SAMPLE_COLUMNS = [
+    "run_id",
+    "trial_id",
+    "subject_id",
+    "raw_trial_no",
+    "raw_file_path",
+
+    "method",
+    "config_id",
+
+    "centroid_method",
+    "miss_fill_max",
+    "miss_break_min",
+
+    "status",
+    "error_message",
+
+    "frames_total",
+    "frames_with_centroid",
+    "frames_interpolated",
+    "frames_valid_after_gap_handling",
+
+    "n_segments",
+    "valid_duration_s",
+
+    "dt_median_s",
+    "dt_iqr_s",
+
+    "leading_invalid_frames",
+    "trailing_invalid_frames",
+    "mid_gap_frames",
+    "mid_gap_ratio",
+
+    "segment_duration_mean_s",
+    "segment_duration_max_s",
+]
+
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
     Convert dataclass or dict-like record to dictionary.

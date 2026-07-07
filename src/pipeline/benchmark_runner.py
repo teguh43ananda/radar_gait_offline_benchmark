@@ -15,6 +15,7 @@ from src.io.result_writer import (
     GMF_AUDIT_SAMPLE_COLUMNS,
     PREPROCESSING_GRID_AUDIT_SAMPLE_COLUMNS,
     ROI_AUDIT_SAMPLE_COLUMNS,
+    TRAJECTORY_AUDIT_SAMPLE_COLUMNS,
     write_records_csv,
 )
 from src.io.split_loader import (
@@ -40,6 +41,10 @@ from src.preprocessing.spatial_filter import (
     apply_spatial_roi_filter,
 )
 
+from src.trajectory.trajectory_builder import (
+    TrajectoryConfig,
+    build_trajectory_from_retained_points,
+)
 
 def _load_manifest_and_split(
     context: RunContext,
@@ -214,6 +219,63 @@ def _build_all_preprocessing_grid_configs(context: RunContext) -> list[Preproces
     )
 
     return configs
+
+def _build_trajectory_config(context: RunContext) -> TrajectoryConfig:
+    """
+    Build trajectory config from configs/gait_extraction.yaml.
+    """
+    gait_config_path = context.project_root / "configs" / "gait_extraction.yaml"
+    gait_config_dict = load_yaml_file(gait_config_path)
+
+    return TrajectoryConfig.from_dict(gait_config_dict)
+
+def _make_trajectory_failure_record(
+    context: RunContext,
+    row,
+    method: str,
+    config_id: str,
+    trajectory_config: TrajectoryConfig,
+    exc: Exception,
+) -> dict:
+    """
+    Build trajectory audit failure record.
+    """
+    return {
+        "run_id": context.run_id,
+        "trial_id": row.trial_id,
+        "subject_id": row.subject_id,
+        "raw_trial_no": row.raw_trial_no,
+        "raw_file_path": row.raw_file_path,
+
+        "method": method,
+        "config_id": config_id,
+
+        "centroid_method": trajectory_config.centroid_method,
+        "miss_fill_max": trajectory_config.miss_fill_max,
+        "miss_break_min": trajectory_config.miss_break_min,
+
+        "status": "trajectory_failed",
+        "error_message": f"{type(exc).__name__}: {exc}",
+
+        "frames_total": 0,
+        "frames_with_centroid": 0,
+        "frames_interpolated": 0,
+        "frames_valid_after_gap_handling": 0,
+
+        "n_segments": 0,
+        "valid_duration_s": pd.NA,
+
+        "dt_median_s": pd.NA,
+        "dt_iqr_s": pd.NA,
+
+        "leading_invalid_frames": 0,
+        "trailing_invalid_frames": 0,
+        "mid_gap_frames": 0,
+        "mid_gap_ratio": pd.NA,
+
+        "segment_duration_mean_s": pd.NA,
+        "segment_duration_max_s": pd.NA,
+    }
 
 def _make_preprocessing_grid_record(
     context: RunContext,
@@ -440,6 +502,140 @@ def _run_preprocessing_grid_audit_sample(
         context,
         (
             f"Preprocessing grid audit sample written: {output_path} "
+            f"({len(records)} rows)."
+        ),
+    )
+
+    return output_path
+
+def _run_trajectory_audit_sample(
+    context: RunContext,
+    audit_df: pd.DataFrame,
+    sample_size: int = 5,
+) -> Path:
+    """
+    Run trajectory construction smoke test on baseline GMF and DBSCAN.
+
+    Expected rows:
+    sample_size × 2 baseline methods
+
+    With sample_size=5:
+    5 trials × 2 methods = 10 rows
+    """
+    roi_config_path = context.project_root / "configs" / "spatial_filter.yaml"
+    roi_config_dict = load_yaml_file(roi_config_path)
+    roi_config = SpatialRoiConfig.from_dict(roi_config_dict)
+
+    gmf_config = _build_baseline_gmf_config(context)
+    dbscan_config = _build_baseline_dbscan_config(context)
+    trajectory_config = _build_trajectory_config(context)
+
+    success_df = audit_df.loc[audit_df["status"] == "success"].head(sample_size)
+
+    records: list[dict] = []
+
+    for row in success_df.itertuples(index=False):
+        raw_df = load_radar_csv(row.raw_file_path)
+        roi_result = apply_spatial_roi_filter(raw_df, roi_config)
+
+        # Baseline GMF trajectory
+        try:
+            gmf_result = apply_gmf_to_trial(
+                roi_df=roi_result.roi_df,
+                config=gmf_config,
+            )
+
+            trajectory_result = build_trajectory_from_retained_points(
+                raw_df=raw_df,
+                retained_df=gmf_result.retained_df,
+                config=trajectory_config,
+            )
+
+            records.append(
+                {
+                    "run_id": context.run_id,
+                    "trial_id": row.trial_id,
+                    "subject_id": row.subject_id,
+                    "raw_trial_no": row.raw_trial_no,
+                    "raw_file_path": row.raw_file_path,
+
+                    "method": "GMF",
+                    "config_id": gmf_config.config_id,
+
+                    "status": "success",
+                    "error_message": "",
+
+                    **asdict(trajectory_result.diagnostics),
+                }
+            )
+
+        except Exception as exc:
+            records.append(
+                _make_trajectory_failure_record(
+                    context=context,
+                    row=row,
+                    method="GMF",
+                    config_id=gmf_config.config_id,
+                    trajectory_config=trajectory_config,
+                    exc=exc,
+                )
+            )
+
+        # Baseline DBSCAN trajectory
+        try:
+            dbscan_result = apply_dbscan_to_trial(
+                roi_df=roi_result.roi_df,
+                config=dbscan_config,
+            )
+
+            trajectory_result = build_trajectory_from_retained_points(
+                raw_df=raw_df,
+                retained_df=dbscan_result.retained_df,
+                config=trajectory_config,
+            )
+
+            records.append(
+                {
+                    "run_id": context.run_id,
+                    "trial_id": row.trial_id,
+                    "subject_id": row.subject_id,
+                    "raw_trial_no": row.raw_trial_no,
+                    "raw_file_path": row.raw_file_path,
+
+                    "method": "DBSCAN",
+                    "config_id": dbscan_config.config_id,
+
+                    "status": "success",
+                    "error_message": "",
+
+                    **asdict(trajectory_result.diagnostics),
+                }
+            )
+
+        except Exception as exc:
+            records.append(
+                _make_trajectory_failure_record(
+                    context=context,
+                    row=row,
+                    method="DBSCAN",
+                    config_id=dbscan_config.config_id,
+                    trajectory_config=trajectory_config,
+                    exc=exc,
+                )
+            )
+
+    output_path = context.metadata_dir / "trajectory_audit_sample.csv"
+
+    write_records_csv(
+        records=records,
+        output_path=output_path,
+        columns=TRAJECTORY_AUDIT_SAMPLE_COLUMNS,
+    )
+
+    append_run_log(
+        context,
+        (
+            f"Trajectory audit sample written: {output_path} "
             f"({len(records)} rows)."
         ),
     )
@@ -685,6 +881,12 @@ def run_dataset_audit(context: RunContext) -> dict:
         sample_size=2,
     )
 
+    trajectory_audit_sample_path = _run_trajectory_audit_sample(
+        context=context,
+        audit_df=audit_df,
+        sample_size=5,
+    )
+
     status_counts = {
         str(k): int(v) for k, v in audit_df["status"].value_counts().to_dict().items()
     }
@@ -701,6 +903,7 @@ def run_dataset_audit(context: RunContext) -> dict:
         "gmf_audit_sample_file": str(gmf_audit_sample_path),
         "dbscan_audit_sample_file": str(dbscan_audit_sample_path),
         "preprocessing_grid_audit_sample_file": str(preprocessing_grid_audit_sample_path),
+        "trajectory_audit_sample_file": str(trajectory_audit_sample_path),
     }
 
     write_json_file(
