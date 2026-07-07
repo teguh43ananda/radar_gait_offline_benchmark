@@ -5,7 +5,7 @@ from pathlib import Path
 
 from src.pipeline.benchmark_runner import run_dataset_audit
 from src.pipeline.run_manager import append_run_log, create_run_context
-
+from src.pipeline.calibration_runner import run_calibration
 
 VALID_MODES = [
     "audit",
@@ -90,6 +90,31 @@ def run_audit_mode(run_dir: str | None = None) -> None:
     print(f"- {context.metadata_dir / 'gait_feature_audit_sample.csv'}")
     print(f"- {context.logs_dir / 'run_log.txt'}")
 
+def run_calibration_mode(args) -> None:
+    context = create_run_context(mode=args.mode)
+
+    calibration_summary = run_calibration(context)
+
+    print("\nCalibration completed.")
+    print(f"Run ID: {context.run_id}")
+    print(f"Run directory: {context.run_dir}")
+
+    print("\nCalibration summary:")
+    print(f"- Trials: {calibration_summary['n_trials']}")
+    print(f"- Preprocessing configs: {calibration_summary['n_preprocessing_configs']}")
+    print(f"- Signal modes: {calibration_summary['n_signal_modes']}")
+    print(f"- Total tasks: {calibration_summary['n_total_tasks']}")
+    print(f"- Status counts: {calibration_summary['status_counts']}")
+
+    print("\nGenerated files:")
+    print(f"- {context.run_dir / '01_main_trial_results.csv'}")
+    print(f"- {context.run_dir / '02_pipeline_summary.csv'}")
+    print(f"- {context.run_dir / 'diagnostics' / 'calibration_pipeline_diagnostics.csv'}")
+    print(f"- {context.metadata_dir / 'calibration_summary.json'}")
+    print(f"- {context.metadata_dir / 'run_metadata.json'}")
+    print(f"- {context.metadata_dir / 'config_snapshot.yaml'}")
+    print(f"- {context.logs_dir / 'run_log.txt'}")
+
 
 def main() -> None:
     args = parse_args()
@@ -102,6 +127,10 @@ def main() -> None:
 
     if args.mode == "audit":
         run_audit_mode(run_dir=args.run_dir)
+        return
+    
+    if args.mode == "calibration":
+        run_calibration_mode(args)
         return
 
     raise SystemExit(

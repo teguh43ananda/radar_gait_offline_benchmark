@@ -262,6 +262,108 @@ GAIT_FEATURE_AUDIT_SAMPLE_COLUMNS = [
     "valid_duration_s",
 ]
 
+MAIN_TRIAL_RESULTS_COLUMNS = [
+    "run_id",
+    "split",
+    "trial_id",
+    "subject_id",
+    "eval_no",
+    "raw_trial_no",
+    "path_group",
+    "path_name",
+    "speed_label",
+
+    "method",
+    "config_id",
+    "signal_mode",
+
+    "status",
+    "error_message",
+
+    "estimated_step_count",
+    "ref_step_count",
+    "step_count_error",
+    "step_count_abs_error",
+
+    "estimated_walking_speed_mps",
+    "ref_walking_speed_mps",
+    "walking_speed_error_mps",
+    "walking_speed_abs_error_mps",
+
+    "estimated_mean_step_length_m",
+    "ref_mean_step_length_m",
+    "mean_step_length_error_m",
+    "mean_step_length_abs_error_m",
+
+    "n_segments",
+    "n_valid_segments",
+    "n_detected_steps_total",
+    "n_step_intervals_total",
+    "valid_duration_s",
+]
+
+
+CALIBRATION_PIPELINE_DIAGNOSTIC_COLUMNS = [
+    "run_id",
+    "split",
+    "trial_id",
+    "subject_id",
+    "eval_no",
+    "raw_trial_no",
+    "path_group",
+    "path_name",
+    "speed_label",
+
+    "method",
+    "config_id",
+    "signal_mode",
+
+    "status",
+
+    "frames_total",
+    "frames_method_valid",
+    "valid_frame_rate",
+
+    "N_roi_total",
+    "N_retained_total",
+    "retained_point_ratio_mean",
+
+    "mid_gap_ratio",
+    "dmu_p95",
+    "noise_ratio_mean",
+]
+
+
+PIPELINE_SUMMARY_COLUMNS = [
+    "run_id",
+    "split",
+    "method",
+    "config_id",
+    "signal_mode",
+
+    "n_trials",
+    "n_success",
+    "n_failed",
+    "failure_rate",
+
+    "step_count_MAE",
+    "step_count_RMSE",
+
+    "walking_speed_MAE",
+    "walking_speed_RMSE",
+
+    "mean_step_length_MAE",
+    "mean_step_length_RMSE",
+
+    "valid_frame_rate_mean",
+    "mid_gap_ratio_mean",
+    "retained_point_ratio_mean",
+    "dmu_p95_mean",
+    "noise_ratio_mean",
+
+    "selection_note",
+]
+
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
     Convert dataclass or dict-like record to dictionary.
