@@ -104,3 +104,9 @@ temp/
 *.7z
 *.tar
 *.tar.gz
+
+.venv/
+.venv_gait/
+venv/
+env/
+ENV/
