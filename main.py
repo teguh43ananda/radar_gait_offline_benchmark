@@ -3,7 +3,18 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from src.pipeline.run_manager import create_run_context, append_run_log
+from src.io.manifest_loader import load_trial_manifest, summarize_manifest
+from src.io.split_loader import (
+    attach_split_to_manifest,
+    load_split_definition,
+    summarize_split,
+)
+from src.pipeline.run_manager import (
+    append_run_log,
+    create_run_context,
+    resolve_project_path,
+    write_json_file,
+)
 
 
 VALID_MODES = [
@@ -47,12 +58,17 @@ def parse_args() -> argparse.Namespace:
 
 def run_audit_mode(run_dir: str | None = None) -> None:
     """
-    Phase 1A audit skeleton.
+    Phase 1B audit.
 
-    At this stage, audit mode only creates a run folder, config snapshot,
-    run metadata, and log file.
+    Current scope:
+    - create run folder
+    - save config snapshot
+    - load trial_reference_manifest.csv
+    - load split_definition.csv
+    - attach split to manifest
+    - save manifest/split summary
 
-    Full dataset audit will be added in the next phase.
+    Raw radar CSV audit will be added in Phase 1C.
     """
     context = create_run_context(
         mode="audit",
@@ -60,14 +76,77 @@ def run_audit_mode(run_dir: str | None = None) -> None:
     )
 
     append_run_log(context, "Audit mode started.")
-    append_run_log(context, "Phase 1A skeleton completed successfully.")
+    append_run_log(context, "Phase 1B: loading manifest and split definition.")
 
-    print("\nAudit skeleton completed.")
+    metadata_root = resolve_project_path(
+        context.project_root,
+        context.paths_config["metadata_root"],
+    )
+
+    manifest_path = metadata_root / "trial_reference_manifest.csv"
+    split_path = metadata_root / "split_definition.csv"
+
+    try:
+        manifest_df = load_trial_manifest(manifest_path)
+        split_df = load_split_definition(split_path)
+        manifest_with_split_df = attach_split_to_manifest(manifest_df, split_df)
+
+        summary = {
+            "run_id": context.run_id,
+            "manifest_path": str(manifest_path),
+            "split_path": str(split_path),
+            "manifest": summarize_manifest(manifest_df),
+            "split": summarize_split(split_df),
+            "manifest_rows_by_split": {
+                str(k): int(v)
+                for k, v in manifest_with_split_df["split"]
+                .value_counts()
+                .to_dict()
+                .items()
+            },
+            "manifest_rows_by_split_and_path_group": {
+                f"{split_name}__{path_group}": int(count)
+                for (split_name, path_group), count in manifest_with_split_df.groupby(
+                    ["split", "path_group"]
+                ).size().to_dict().items()
+            },
+        }
+
+        write_json_file(
+            context.metadata_dir / "manifest_split_summary.json",
+            summary,
+        )
+
+        append_run_log(
+            context,
+            f"Loaded manifest successfully: {len(manifest_df)} rows.",
+        )
+        append_run_log(
+            context,
+            f"Loaded split definition successfully: {len(split_df)} subjects.",
+        )
+        append_run_log(
+            context,
+            "Phase 1B completed successfully.",
+        )
+
+    except Exception as exc:
+        append_run_log(context, f"Phase 1B failed: {type(exc).__name__}: {exc}")
+        raise
+
+    print("\nAudit Phase 1B completed.")
     print(f"Run ID     : {context.run_id}")
     print(f"Run folder : {context.run_dir}")
+
+    print("\nLoaded metadata:")
+    print(f"- Manifest rows : {len(manifest_df)}")
+    print(f"- Subjects      : {sorted(manifest_df['subject_id'].unique().tolist())}")
+    print(f"- Split subjects: {len(split_df)}")
+
     print("\nGenerated files:")
     print(f"- {context.metadata_dir / 'run_metadata.json'}")
     print(f"- {context.metadata_dir / 'config_snapshot.yaml'}")
+    print(f"- {context.metadata_dir / 'manifest_split_summary.json'}")
     print(f"- {context.logs_dir / 'run_log.txt'}")
 
 
