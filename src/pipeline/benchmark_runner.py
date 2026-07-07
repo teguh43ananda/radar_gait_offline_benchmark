@@ -6,9 +6,12 @@ import pandas as pd
 from tqdm import tqdm
 
 from src.io.manifest_loader import load_trial_manifest, summarize_manifest
-from src.io.radar_csv_loader import audit_radar_csv
+from dataclasses import asdict
+
+from src.io.radar_csv_loader import audit_radar_csv, load_radar_csv
 from src.io.result_writer import (
     AUDIT_FILE_AVAILABILITY_COLUMNS,
+    ROI_AUDIT_SAMPLE_COLUMNS,
     write_records_csv,
 )
 from src.io.split_loader import (
@@ -19,10 +22,14 @@ from src.io.split_loader import (
 from src.pipeline.run_manager import (
     RunContext,
     append_run_log,
+    load_yaml_file,
     resolve_project_path,
     write_json_file,
 )
-
+from src.preprocessing.spatial_filter import (
+    SpatialRoiConfig,
+    apply_spatial_roi_filter,
+)
 
 def _load_manifest_and_split(context: RunContext) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
@@ -68,6 +75,80 @@ def _load_manifest_and_split(context: RunContext) -> tuple[pd.DataFrame, pd.Data
 
     return manifest_df, split_df, manifest_with_split_df
 
+def _run_roi_audit_sample(
+    context: RunContext,
+    audit_df: pd.DataFrame,
+    sample_size: int = 5,
+) -> Path:
+    """
+    Run a small ROI filtering smoke test on the first successful audited files.
+
+    This does not modify raw dataset files.
+    It only reads raw CSVs, applies ROI in memory, and writes a small diagnostic CSV.
+    """
+    roi_config_path = context.project_root / "configs" / "spatial_filter.yaml"
+    roi_config_dict = load_yaml_file(roi_config_path)
+    roi_config = SpatialRoiConfig.from_dict(roi_config_dict)
+
+    success_df = audit_df.loc[audit_df["status"] == "success"].head(sample_size)
+
+    records: list[dict] = []
+
+    for row in success_df.itertuples(index=False):
+        base_record = {
+            "run_id": context.run_id,
+            "trial_id": row.trial_id,
+            "subject_id": row.subject_id,
+            "raw_trial_no": row.raw_trial_no,
+            "raw_file_path": row.raw_file_path,
+        }
+
+        try:
+            raw_df = load_radar_csv(row.raw_file_path)
+            roi_result = apply_spatial_roi_filter(raw_df, roi_config)
+
+            record = {
+                **base_record,
+                "status": "success",
+                "error_message": "",
+                **asdict(roi_result.diagnostics),
+            }
+
+        except Exception as exc:
+            record = {
+                **base_record,
+                "status": "roi_audit_failed",
+                "error_message": f"{type(exc).__name__}: {exc}",
+                "N_raw_total": 0,
+                "N_finite_total": 0,
+                "N_roi_total": 0,
+                "roi_retention_ratio": pd.NA,
+                "frames_total": 0,
+                "frames_with_raw_points": 0,
+                "frames_with_finite_points": 0,
+                "frames_with_roi_points": 0,
+                "roi_valid_frame_rate": pd.NA,
+                "x_min_observed": pd.NA,
+                "x_max_observed": pd.NA,
+                "y_min_observed": pd.NA,
+                "y_max_observed": pd.NA,
+                "z_min_observed": pd.NA,
+                "z_max_observed": pd.NA,
+            }
+
+        records.append(record)
+
+    output_path = context.metadata_dir / "roi_audit_sample.csv"
+
+    write_records_csv(
+        records=records,
+        output_path=output_path,
+        columns=ROI_AUDIT_SAMPLE_COLUMNS,
+    )
+
+    append_run_log(context, f"ROI audit sample written: {output_path}")
+
+    return output_path
 
 def run_dataset_audit(context: RunContext) -> dict:
     """
@@ -112,6 +193,12 @@ def run_dataset_audit(context: RunContext) -> dict:
         columns=AUDIT_FILE_AVAILABILITY_COLUMNS,
     )
 
+    roi_audit_sample_path = _run_roi_audit_sample(
+        context=context,
+        audit_df=audit_df,
+        sample_size=5,
+    )
+
     status_counts = {
         str(k): int(v) for k, v in audit_df["status"].value_counts().to_dict().items()
     }
@@ -124,6 +211,7 @@ def run_dataset_audit(context: RunContext) -> dict:
         "n_success": int((audit_df["status"] == "success").sum()),
         "n_failed": int((audit_df["status"] != "success").sum()),
         "audit_file": str(audit_output_path),
+        "roi_audit_sample_file": str(roi_audit_sample_path),
     }
 
     write_json_file(

@@ -24,6 +24,31 @@ AUDIT_FILE_AVAILABILITY_COLUMNS = [
     "error_message",
 ]
 
+ROI_AUDIT_SAMPLE_COLUMNS = [
+    "run_id",
+    "trial_id",
+    "subject_id",
+    "raw_trial_no",
+    "raw_file_path",
+    "status",
+    "error_message",
+    "N_raw_total",
+    "N_finite_total",
+    "N_roi_total",
+    "roi_retention_ratio",
+    "frames_total",
+    "frames_with_raw_points",
+    "frames_with_finite_points",
+    "frames_with_roi_points",
+    "roi_valid_frame_rate",
+    "x_min_observed",
+    "x_max_observed",
+    "y_min_observed",
+    "y_max_observed",
+    "z_min_observed",
+    "z_max_observed",
+]
+
 
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """

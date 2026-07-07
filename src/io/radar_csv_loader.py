@@ -276,3 +276,61 @@ def audit_radar_csv(
             status=STATUS_UNEXPECTED_ERROR,
             error_message=f"Unexpected audit error: {type(exc).__name__}: {exc}",
         )
+
+class RadarCsvLoadError(ValueError):
+    """Raised when a raw radar CSV cannot be loaded for processing."""
+
+
+def load_radar_csv(file_path: str | Path) -> pd.DataFrame:
+    """
+    Load raw radar CSV for processing.
+
+    This function only reads the raw file and returns a cleaned DataFrame.
+    It never modifies the original raw CSV file.
+
+    Required columns:
+    timestamp, frame, x, y, z, doppler, SNR
+    """
+    path = Path(str(file_path).strip())
+
+    if not path.exists():
+        raise FileNotFoundError(f"Raw radar CSV file not found: {path}")
+
+    try:
+        df = pd.read_csv(path)
+    except pd.errors.EmptyDataError as exc:
+        raise RadarCsvLoadError(f"Raw radar CSV is empty: {path}") from exc
+    except Exception as exc:
+        raise RadarCsvLoadError(
+            f"Failed to read raw radar CSV: {path}. "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+
+    df = _normalize_column_names(df)
+
+    missing_columns = _get_missing_columns(list(df.columns))
+    if missing_columns:
+        raise RadarCsvLoadError(
+            f"Missing required raw CSV column(s) in {path}: {missing_columns}"
+        )
+
+    if len(df) == 0:
+        raise RadarCsvLoadError(f"Raw radar CSV has no data rows: {path}")
+
+    df = df.copy()
+
+    numeric_columns = [
+        "frame",
+        "x",
+        "y",
+        "z",
+        "doppler",
+        "SNR",
+    ]
+
+    for col in numeric_columns:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    df["timestamp"] = df["timestamp"].astype(str).str.strip()
+
+    return df
