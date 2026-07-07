@@ -13,6 +13,7 @@ from src.io.result_writer import (
     AUDIT_FILE_AVAILABILITY_COLUMNS,
     DBSCAN_AUDIT_SAMPLE_COLUMNS,
     GMF_AUDIT_SAMPLE_COLUMNS,
+    PREPROCESSING_GRID_AUDIT_SAMPLE_COLUMNS,
     ROI_AUDIT_SAMPLE_COLUMNS,
     write_records_csv,
 )
@@ -27,6 +28,10 @@ from src.pipeline.run_manager import (
     load_yaml_file,
     resolve_project_path,
     write_json_file,
+)
+from src.pipeline.config_builder import (
+    PreprocessingConfig,
+    build_all_preprocessing_configs,
 )
 from src.preprocessing.dbscan_filter import DbscanConfig, apply_dbscan_to_trial
 from src.preprocessing.gmf import GmfConfig, apply_gmf_to_trial
@@ -192,6 +197,254 @@ def _build_baseline_dbscan_config(context: RunContext) -> DbscanConfig:
         eps=0.25,
         min_samples=5,
     )
+
+def _build_all_preprocessing_grid_configs(context: RunContext) -> list[PreprocessingConfig]:
+    """
+    Build all GMF and DBSCAN preprocessing grid configs.
+    """
+    gmf_config_path = context.project_root / "configs" / "gmf_grid.yaml"
+    dbscan_config_path = context.project_root / "configs" / "dbscan_grid.yaml"
+
+    gmf_grid_yaml = load_yaml_file(gmf_config_path)
+    dbscan_grid_yaml = load_yaml_file(dbscan_config_path)
+
+    configs = build_all_preprocessing_configs(
+        gmf_grid_yaml=gmf_grid_yaml,
+        dbscan_grid_yaml=dbscan_grid_yaml,
+    )
+
+    return configs
+
+def _make_preprocessing_grid_record(
+    context: RunContext,
+    row,
+    preprocessing_config: PreprocessingConfig,
+    roi_df: pd.DataFrame,
+) -> dict:
+    """
+    Apply one preprocessing config to one ROI-filtered trial and return
+    one unified diagnostic record.
+    """
+    base_record = {
+        "run_id": context.run_id,
+        "trial_id": row.trial_id,
+        "subject_id": row.subject_id,
+        "raw_trial_no": row.raw_trial_no,
+        "raw_file_path": row.raw_file_path,
+        "method": preprocessing_config.method,
+        "config_id": preprocessing_config.config_id,
+    }
+
+    try:
+        if preprocessing_config.method == "GMF":
+            if preprocessing_config.gmf_config is None:
+                raise ValueError("Missing GMF config.")
+
+            gmf_result = apply_gmf_to_trial(
+                roi_df=roi_df,
+                config=preprocessing_config.gmf_config,
+            )
+
+            diag = gmf_result.diagnostics
+
+            return {
+                **base_record,
+
+                "gmf_N_min": diag.gmf_N_min,
+                "gmf_alpha": diag.gmf_alpha,
+                "gmf_chi2_threshold": diag.gmf_chi2_threshold,
+
+                "dbscan_eps": pd.NA,
+                "dbscan_min_samples": pd.NA,
+
+                "status": "success",
+                "error_message": "",
+
+                "frames_total": diag.frames_total,
+                "frames_roi_valid": diag.frames_roi_valid,
+                "frames_method_valid": diag.frames_gmf_valid,
+
+                "N_roi_total": diag.N_roi_total,
+                "N_retained_total": diag.N_retained_total,
+
+                "retained_point_ratio_mean": diag.retained_point_ratio_mean,
+                "retained_point_ratio_median": diag.retained_point_ratio_median,
+
+                "dmu_med": diag.dmu_med,
+                "dmu_p95": diag.dmu_p95,
+
+                "gmf_conf_mean": diag.gmf_conf_mean,
+                "gmf_conf_median": diag.gmf_conf_median,
+
+                "noise_ratio_mean": pd.NA,
+                "noise_ratio_median": pd.NA,
+                "n_clusters_mean": pd.NA,
+                "n_clusters_median": pd.NA,
+                "dbscan_selected_cluster_size_mean": pd.NA,
+            }
+
+        if preprocessing_config.method == "DBSCAN":
+            if preprocessing_config.dbscan_config is None:
+                raise ValueError("Missing DBSCAN config.")
+
+            dbscan_result = apply_dbscan_to_trial(
+                roi_df=roi_df,
+                config=preprocessing_config.dbscan_config,
+            )
+
+            diag = dbscan_result.diagnostics
+
+            return {
+                **base_record,
+
+                "gmf_N_min": pd.NA,
+                "gmf_alpha": pd.NA,
+                "gmf_chi2_threshold": pd.NA,
+
+                "dbscan_eps": diag.dbscan_eps,
+                "dbscan_min_samples": diag.dbscan_min_samples,
+
+                "status": "success",
+                "error_message": "",
+
+                "frames_total": diag.frames_total,
+                "frames_roi_valid": diag.frames_roi_valid,
+                "frames_method_valid": diag.frames_dbscan_valid,
+
+                "N_roi_total": diag.N_roi_total,
+                "N_retained_total": diag.N_retained_total,
+
+                "retained_point_ratio_mean": diag.retained_point_ratio_mean,
+                "retained_point_ratio_median": diag.retained_point_ratio_median,
+
+                "dmu_med": diag.dmu_med,
+                "dmu_p95": diag.dmu_p95,
+
+                "gmf_conf_mean": pd.NA,
+                "gmf_conf_median": pd.NA,
+
+                "noise_ratio_mean": diag.noise_ratio_mean,
+                "noise_ratio_median": diag.noise_ratio_median,
+                "n_clusters_mean": diag.n_clusters_mean,
+                "n_clusters_median": diag.n_clusters_median,
+                "dbscan_selected_cluster_size_mean": (
+                    diag.dbscan_selected_cluster_size_mean
+                ),
+            }
+
+        raise ValueError(f"Unsupported method: {preprocessing_config.method}")
+
+    except Exception as exc:
+        return {
+            **base_record,
+
+            "gmf_N_min": (
+                preprocessing_config.gmf_config.N_min
+                if preprocessing_config.gmf_config is not None
+                else pd.NA
+            ),
+            "gmf_alpha": (
+                preprocessing_config.gmf_config.alpha
+                if preprocessing_config.gmf_config is not None
+                else pd.NA
+            ),
+            "gmf_chi2_threshold": (
+                preprocessing_config.gmf_config.chi2_threshold
+                if preprocessing_config.gmf_config is not None
+                else pd.NA
+            ),
+
+            "dbscan_eps": (
+                preprocessing_config.dbscan_config.eps
+                if preprocessing_config.dbscan_config is not None
+                else pd.NA
+            ),
+            "dbscan_min_samples": (
+                preprocessing_config.dbscan_config.min_samples
+                if preprocessing_config.dbscan_config is not None
+                else pd.NA
+            ),
+
+            "status": "preprocessing_grid_failed",
+            "error_message": f"{type(exc).__name__}: {exc}",
+
+            "frames_total": 0,
+            "frames_roi_valid": 0,
+            "frames_method_valid": 0,
+
+            "N_roi_total": 0,
+            "N_retained_total": 0,
+
+            "retained_point_ratio_mean": pd.NA,
+            "retained_point_ratio_median": pd.NA,
+
+            "dmu_med": pd.NA,
+            "dmu_p95": pd.NA,
+
+            "gmf_conf_mean": pd.NA,
+            "gmf_conf_median": pd.NA,
+
+            "noise_ratio_mean": pd.NA,
+            "noise_ratio_median": pd.NA,
+            "n_clusters_mean": pd.NA,
+            "n_clusters_median": pd.NA,
+            "dbscan_selected_cluster_size_mean": pd.NA,
+        }
+
+def _run_preprocessing_grid_audit_sample(
+    context: RunContext,
+    audit_df: pd.DataFrame,
+    sample_size: int = 2,
+) -> Path:
+    """
+    Run all preprocessing grid configs on a small sample of successful files.
+
+    Expected rows:
+    sample_size × 18 preprocessing configs
+
+    With sample_size=2:
+    2 trials × 18 configs = 36 rows
+    """
+    roi_config_path = context.project_root / "configs" / "spatial_filter.yaml"
+    roi_config_dict = load_yaml_file(roi_config_path)
+    roi_config = SpatialRoiConfig.from_dict(roi_config_dict)
+
+    preprocessing_configs = _build_all_preprocessing_grid_configs(context)
+
+    success_df = audit_df.loc[audit_df["status"] == "success"].head(sample_size)
+
+    records: list[dict] = []
+
+    for row in success_df.itertuples(index=False):
+        raw_df = load_radar_csv(row.raw_file_path)
+        roi_result = apply_spatial_roi_filter(raw_df, roi_config)
+
+        for preprocessing_config in preprocessing_configs:
+            record = _make_preprocessing_grid_record(
+                context=context,
+                row=row,
+                preprocessing_config=preprocessing_config,
+                roi_df=roi_result.roi_df,
+            )
+            records.append(record)
+
+    output_path = context.metadata_dir / "preprocessing_grid_audit_sample.csv"
+
+    write_records_csv(
+        records=records,
+        output_path=output_path,
+        columns=PREPROCESSING_GRID_AUDIT_SAMPLE_COLUMNS,
+    )
+
+    append_run_log(
+        context,
+        (
+            f"Preprocessing grid audit sample written: {output_path} "
+            f"({len(records)} rows)."
+        ),
+    )
+
+    return output_path
 
 def _run_gmf_audit_sample(
     context: RunContext,
@@ -426,6 +679,12 @@ def run_dataset_audit(context: RunContext) -> dict:
         sample_size=5,
     )
 
+    preprocessing_grid_audit_sample_path = _run_preprocessing_grid_audit_sample(
+        context=context,
+        audit_df=audit_df,
+        sample_size=2,
+    )
+
     status_counts = {
         str(k): int(v) for k, v in audit_df["status"].value_counts().to_dict().items()
     }
@@ -441,6 +700,7 @@ def run_dataset_audit(context: RunContext) -> dict:
         "roi_audit_sample_file": str(roi_audit_sample_path),
         "gmf_audit_sample_file": str(gmf_audit_sample_path),
         "dbscan_audit_sample_file": str(dbscan_audit_sample_path),
+        "preprocessing_grid_audit_sample_file": str(preprocessing_grid_audit_sample_path),
     }
 
     write_json_file(
