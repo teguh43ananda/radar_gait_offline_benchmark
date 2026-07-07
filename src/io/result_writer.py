@@ -223,6 +223,45 @@ GAIT_SIGNAL_AUDIT_SAMPLE_COLUMNS = [
     "n_detected_steps_total",
 ]
 
+GAIT_FEATURE_AUDIT_SAMPLE_COLUMNS = [
+    "run_id",
+    "trial_id",
+    "subject_id",
+    "raw_trial_no",
+    "raw_file_path",
+
+    "path_group",
+    "path_name",
+    "speed_label",
+
+    "method",
+    "config_id",
+    "signal_mode",
+
+    "status",
+    "error_message",
+
+    "estimated_step_count",
+    "ref_step_count",
+    "step_count_error",
+    "step_count_abs_error",
+
+    "estimated_walking_speed_mps",
+    "ref_walking_speed_mps",
+    "walking_speed_error_mps",
+    "walking_speed_abs_error_mps",
+
+    "estimated_mean_step_length_m",
+    "ref_mean_step_length_m",
+    "mean_step_length_error_m",
+    "mean_step_length_abs_error_m",
+
+    "n_segments",
+    "n_detected_steps_total",
+    "n_step_intervals_total",
+    "valid_duration_s",
+]
+
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
     Convert dataclass or dict-like record to dictionary.
