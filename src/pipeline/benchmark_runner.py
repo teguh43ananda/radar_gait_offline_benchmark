@@ -8,8 +8,10 @@ from tqdm import tqdm
 
 from src.io.manifest_loader import load_trial_manifest, summarize_manifest
 from src.io.radar_csv_loader import audit_radar_csv, load_radar_csv
+
 from src.io.result_writer import (
     AUDIT_FILE_AVAILABILITY_COLUMNS,
+    DBSCAN_AUDIT_SAMPLE_COLUMNS,
     GMF_AUDIT_SAMPLE_COLUMNS,
     ROI_AUDIT_SAMPLE_COLUMNS,
     write_records_csv,
@@ -26,6 +28,7 @@ from src.pipeline.run_manager import (
     resolve_project_path,
     write_json_file,
 )
+from src.preprocessing.dbscan_filter import DbscanConfig, apply_dbscan_to_trial
 from src.preprocessing.gmf import GmfConfig, apply_gmf_to_trial
 from src.preprocessing.spatial_filter import (
     SpatialRoiConfig,
@@ -173,6 +176,22 @@ def _build_baseline_gmf_config(context: RunContext) -> GmfConfig:
         alpha=0.99,
     )
 
+def _build_baseline_dbscan_config(context: RunContext) -> DbscanConfig:
+    """
+    Build baseline DBSCAN config for smoke test.
+
+    Baseline:
+    eps = 0.25
+    min_samples = 5
+    """
+    dbscan_config_path = context.project_root / "configs" / "dbscan_grid.yaml"
+    dbscan_config_dict = load_yaml_file(dbscan_config_path)
+
+    return DbscanConfig.from_dict(
+        config=dbscan_config_dict,
+        eps=0.25,
+        min_samples=5,
+    )
 
 def _run_gmf_audit_sample(
     context: RunContext,
@@ -258,6 +277,91 @@ def _run_gmf_audit_sample(
 
     return output_path
 
+def _run_dbscan_audit_sample(
+    context: RunContext,
+    audit_df: pd.DataFrame,
+    sample_size: int = 5,
+) -> Path:
+    """
+    Run DBSCAN smoke test on the first successful audited files.
+
+    This test verifies:
+    raw CSV -> ROI -> DBSCAN selected cluster
+
+    It does not compute trajectory or gait features.
+    """
+    roi_config_path = context.project_root / "configs" / "spatial_filter.yaml"
+    roi_config_dict = load_yaml_file(roi_config_path)
+    roi_config = SpatialRoiConfig.from_dict(roi_config_dict)
+
+    dbscan_config = _build_baseline_dbscan_config(context)
+
+    success_df = audit_df.loc[audit_df["status"] == "success"].head(sample_size)
+
+    records: list[dict] = []
+
+    for row in success_df.itertuples(index=False):
+        base_record = {
+            "run_id": context.run_id,
+            "trial_id": row.trial_id,
+            "subject_id": row.subject_id,
+            "raw_trial_no": row.raw_trial_no,
+            "raw_file_path": row.raw_file_path,
+            "method": "DBSCAN",
+            "config_id": dbscan_config.config_id,
+            "dbscan_eps": dbscan_config.eps,
+            "dbscan_min_samples": dbscan_config.min_samples,
+        }
+
+        try:
+            raw_df = load_radar_csv(row.raw_file_path)
+            roi_result = apply_spatial_roi_filter(raw_df, roi_config)
+            dbscan_result = apply_dbscan_to_trial(
+                roi_df=roi_result.roi_df,
+                config=dbscan_config,
+            )
+
+            record = {
+                **base_record,
+                "status": "success",
+                "error_message": "",
+                **asdict(dbscan_result.diagnostics),
+            }
+
+        except Exception as exc:
+            record = {
+                **base_record,
+                "status": "dbscan_audit_failed",
+                "error_message": f"{type(exc).__name__}: {exc}",
+                "frames_total": 0,
+                "frames_roi_valid": 0,
+                "frames_dbscan_valid": 0,
+                "N_roi_total": 0,
+                "N_retained_total": 0,
+                "retained_point_ratio_mean": pd.NA,
+                "retained_point_ratio_median": pd.NA,
+                "noise_ratio_mean": pd.NA,
+                "noise_ratio_median": pd.NA,
+                "n_clusters_mean": pd.NA,
+                "n_clusters_median": pd.NA,
+                "dbscan_selected_cluster_size_mean": pd.NA,
+                "dmu_med": pd.NA,
+                "dmu_p95": pd.NA,
+            }
+
+        records.append(record)
+
+    output_path = context.metadata_dir / "dbscan_audit_sample.csv"
+
+    write_records_csv(
+        records=records,
+        output_path=output_path,
+        columns=DBSCAN_AUDIT_SAMPLE_COLUMNS,
+    )
+
+    append_run_log(context, f"DBSCAN audit sample written: {output_path}")
+
+    return output_path
 
 def run_dataset_audit(context: RunContext) -> dict:
     """
@@ -316,6 +420,12 @@ def run_dataset_audit(context: RunContext) -> dict:
         sample_size=5,
     )
 
+    dbscan_audit_sample_path = _run_dbscan_audit_sample(
+        context=context,
+        audit_df=audit_df,
+        sample_size=5,
+    )
+
     status_counts = {
         str(k): int(v) for k, v in audit_df["status"].value_counts().to_dict().items()
     }
@@ -330,6 +440,7 @@ def run_dataset_audit(context: RunContext) -> dict:
         "audit_file": str(audit_output_path),
         "roi_audit_sample_file": str(roi_audit_sample_path),
         "gmf_audit_sample_file": str(gmf_audit_sample_path),
+        "dbscan_audit_sample_file": str(dbscan_audit_sample_path),
     }
 
     write_json_file(

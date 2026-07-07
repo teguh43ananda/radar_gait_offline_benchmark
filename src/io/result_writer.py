@@ -75,6 +75,34 @@ GMF_AUDIT_SAMPLE_COLUMNS = [
     "dmu_p95",
 ]
 
+DBSCAN_AUDIT_SAMPLE_COLUMNS = [
+    "run_id",
+    "trial_id",
+    "subject_id",
+    "raw_trial_no",
+    "raw_file_path",
+    "method",
+    "config_id",
+    "dbscan_eps",
+    "dbscan_min_samples",
+    "status",
+    "error_message",
+    "frames_total",
+    "frames_roi_valid",
+    "frames_dbscan_valid",
+    "N_roi_total",
+    "N_retained_total",
+    "retained_point_ratio_mean",
+    "retained_point_ratio_median",
+    "noise_ratio_mean",
+    "noise_ratio_median",
+    "n_clusters_mean",
+    "n_clusters_median",
+    "dbscan_selected_cluster_size_mean",
+    "dmu_med",
+    "dmu_p95",
+]
+
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
     Convert dataclass or dict-like record to dictionary.
