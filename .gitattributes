@@ -1,0 +1,21 @@
+# Normalize text files
+* text=auto
+
+# Source/config files
+*.py text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+
+# CSV metadata should remain text
+*.csv text
+
+# Binary/generated formats
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.xlsx binary
+*.docx binary
+*.pptx binary

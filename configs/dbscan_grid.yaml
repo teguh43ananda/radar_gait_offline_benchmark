@@ -1,0 +1,3 @@
+eps: [0.15, 0.25, 0.35]
+min_samples: [5, 7, 10]
+cluster_selection: "largest_cluster"

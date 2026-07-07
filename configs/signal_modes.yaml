@@ -1,0 +1,3 @@
+signal_modes:
+  - legacy_max_vparallel_vz
+  - xyz_velocity_magnitude

@@ -1,0 +1,8 @@
+N_min: [5, 7, 10]
+alpha: [0.997, 0.99, 0.95]
+
+snr_ref: 10.0
+weight_min: 0.10
+weight_max: 1.00
+cov_eps: 1.0e-6
+refit: true

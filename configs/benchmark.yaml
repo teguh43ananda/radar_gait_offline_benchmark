@@ -1,0 +1,31 @@
+project_name: "radar_gait_offline_benchmark"
+
+splits:
+  calibration_subjects: ["A", "B", "C", "D", "E", "F", "G"]
+  test_subjects: ["H", "I", "J"]
+
+trial_groups:
+  primary: "primary"
+  robustness: "robustness"
+  excluded: "excluded"
+
+main_metrics:
+  - MAE
+  - RMSE
+
+main_features:
+  - step_count
+  - walking_speed
+  - mean_step_length
+
+cadence_enabled: false
+
+selection_policy:
+  style: "analysis_based"
+  primary_basis: "gait_errors"
+  supporting_diagnostics:
+    - valid_frame_rate
+    - mid_gap_ratio
+    - retained_point_ratio
+    - dmu_p95
+    - noise_ratio

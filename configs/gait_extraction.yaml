@@ -1,0 +1,18 @@
+miss_fill_max: 2
+miss_break_min: 3
+
+t_step_min_sec: 0.25
+prom_iqr_k: 0.5
+
+heading_smooth_win: 3
+
+cadence_enabled: false
+
+features:
+  - step_count
+  - walking_speed
+  - mean_step_length
+
+evaluation_metrics:
+  - MAE
+  - RMSE
