@@ -364,6 +364,32 @@ PIPELINE_SUMMARY_COLUMNS = [
     "selection_note",
 ]
 
+SELECTED_PIPELINES_COLUMNS = [
+    "run_id",
+    "selection_scope",
+    "method",
+    "config_id",
+    "signal_mode",
+    "selected_from_split",
+    "selection_reason",
+
+    "step_count_MAE",
+    "step_count_RMSE",
+
+    "walking_speed_MAE",
+    "walking_speed_RMSE",
+
+    "mean_step_length_MAE",
+    "mean_step_length_RMSE",
+
+    "failure_rate",
+    "valid_frame_rate_mean",
+    "mid_gap_ratio_mean",
+    "retained_point_ratio_mean",
+    "dmu_p95_mean",
+    "noise_ratio_mean",
+]
+
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
     Convert dataclass or dict-like record to dictionary.

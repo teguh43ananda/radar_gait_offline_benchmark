@@ -6,6 +6,7 @@ from pathlib import Path
 from src.pipeline.benchmark_runner import run_dataset_audit
 from src.pipeline.run_manager import append_run_log, create_run_context
 from src.pipeline.calibration_runner import run_calibration
+from src.pipeline.selection_runner import run_pipeline_selection
 
 VALID_MODES = [
     "audit",
@@ -38,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--run-dir",
         default=None,
+        type=str,
         help=(
             "Existing run directory. Required for select, test, and robustness modes."
         ),
@@ -45,6 +47,26 @@ def parse_args() -> argparse.Namespace:
 
     return parser.parse_args()
 
+def run_select_mode(args) -> None:
+    if args.run_dir is None:
+        raise ValueError(
+            "--run-dir is required for select mode. "
+            "Example: python main.py --mode select --run-dir results/run_YYYYMMDD_HHMMSS"
+        )
+
+    selection_summary = run_pipeline_selection(Path(args.run_dir))
+
+    print("\nPipeline selection completed.")
+    print(f"Run directory: {selection_summary['run_dir']}")
+    print(f"Selected pipelines file: {selection_summary['selected_pipelines_file']}")
+    print(f"Number of selected pipelines: {selection_summary['n_selected_pipelines']}")
+
+    print("\nSelected pipelines:")
+    for item in selection_summary["selected_pipelines"]:
+        print(
+            f"- {item['selection_scope']}: "
+            f"{item['method']} | {item['config_id']} | {item['signal_mode']}"
+        )
 
 def run_audit_mode(run_dir: str | None = None) -> None:
     """
@@ -131,6 +153,10 @@ def main() -> None:
     
     if args.mode == "calibration":
         run_calibration_mode(args)
+        return
+    
+    if args.mode == "select":
+        run_select_mode(args)
         return
 
     raise SystemExit(
