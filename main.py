@@ -7,6 +7,7 @@ from src.pipeline.benchmark_runner import run_dataset_audit
 from src.pipeline.run_manager import append_run_log, create_run_context
 from src.pipeline.calibration_runner import run_calibration
 from src.pipeline.selection_runner import run_pipeline_selection
+from src.pipeline.test_runner import run_locked_test
 
 VALID_MODES = [
     "audit",
@@ -137,6 +138,38 @@ def run_calibration_mode(args) -> None:
     print(f"- {context.metadata_dir / 'config_snapshot.yaml'}")
     print(f"- {context.logs_dir / 'run_log.txt'}")
 
+def run_test_mode(args) -> None:
+    if args.run_dir is None:
+        raise ValueError(
+            "--run-dir is required for test mode. "
+            "Example: python main.py --mode test --run-dir results/run_YYYYMMDD_HHMMSS"
+        )
+
+    test_summary = run_locked_test(Path(args.run_dir))
+
+    print("\nLocked test completed.")
+    print(f"Run ID: {test_summary['run_id']}")
+    print(f"Selected pipelines file: {test_summary['selected_pipelines_file']}")
+
+    print("\nTest summary:")
+    print(f"- Trials: {test_summary['n_trials']}")
+    print(f"- Selected pipelines: {test_summary['n_selected_pipelines']}")
+    print(f"- Total tasks: {test_summary['n_total_tasks']}")
+    print(f"- Status counts: {test_summary['status_counts']}")
+
+    print("\nSelected pipelines tested:")
+    for item in test_summary["selected_pipelines"]:
+        print(
+            f"- {item['selection_scope']}: "
+            f"{item['method']} | {item['config_id']} | {item['signal_mode']}"
+        )
+
+    print("\nGenerated files:")
+    print(f"- {test_summary['test_trial_results_file']}")
+    print(f"- {test_summary['test_pipeline_summary_file']}")
+    print(f"- {test_summary['diagnostics_file']}")
+    print(f"- {Path(args.run_dir) / 'metadata' / 'test_summary.json'}")
+
 
 def main() -> None:
     args = parse_args()
@@ -157,6 +190,10 @@ def main() -> None:
     
     if args.mode == "select":
         run_select_mode(args)
+        return
+    
+    if args.mode == "test":
+        run_test_mode(args)
         return
 
     raise SystemExit(
