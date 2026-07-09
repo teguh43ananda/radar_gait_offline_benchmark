@@ -390,6 +390,44 @@ SELECTED_PIPELINES_COLUMNS = [
     "noise_ratio_mean",
 ]
 
+FINAL_OFFLINE_SUMMARY_COLUMNS = [
+    "run_id",
+    "final_role",
+    "selection_scope",
+    "method",
+    "config_id",
+    "signal_mode",
+
+    "calibration_n_trials",
+    "calibration_n_success",
+    "calibration_failure_rate",
+    "calibration_step_count_MAE",
+    "calibration_step_count_RMSE",
+    "calibration_walking_speed_MAE",
+    "calibration_walking_speed_RMSE",
+    "calibration_mean_step_length_MAE",
+    "calibration_mean_step_length_RMSE",
+
+    "test_n_trials",
+    "test_n_success",
+    "test_failure_rate",
+    "test_step_count_MAE",
+    "test_step_count_RMSE",
+    "test_walking_speed_MAE",
+    "test_walking_speed_RMSE",
+    "test_mean_step_length_MAE",
+    "test_mean_step_length_RMSE",
+
+    "calibration_valid_frame_rate_mean",
+    "test_valid_frame_rate_mean",
+    "calibration_mid_gap_ratio_mean",
+    "test_mid_gap_ratio_mean",
+    "calibration_retained_point_ratio_mean",
+    "test_retained_point_ratio_mean",
+
+    "final_decision_note",
+]
+
 def _record_to_dict(record: Any) -> dict[str, Any]:
     """
     Convert dataclass or dict-like record to dictionary.

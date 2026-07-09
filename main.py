@@ -8,12 +8,14 @@ from src.pipeline.run_manager import append_run_log, create_run_context
 from src.pipeline.calibration_runner import run_calibration
 from src.pipeline.selection_runner import run_pipeline_selection
 from src.pipeline.test_runner import run_locked_test
+from src.pipeline.finalization_runner import run_finalization
 
 VALID_MODES = [
     "audit",
     "calibration",
     "select",
     "test",
+    "finalize",
     "robustness",
     "all",
 ]
@@ -170,6 +172,32 @@ def run_test_mode(args) -> None:
     print(f"- {test_summary['diagnostics_file']}")
     print(f"- {Path(args.run_dir) / 'metadata' / 'test_summary.json'}")
 
+def run_finalize_mode(args) -> None:
+    if args.run_dir is None:
+        raise ValueError(
+            "--run-dir is required for finalize mode. "
+            "Example: python main.py --mode finalize --run-dir results/run_YYYYMMDD_HHMMSS"
+        )
+
+    finalization_summary = run_finalization(Path(args.run_dir))
+
+    print("\nFinal offline consolidation completed.")
+    print(f"Run directory: {finalization_summary['run_dir']}")
+
+    print("\nMain realtime candidate:")
+    candidate = finalization_summary["main_realtime_candidate"]
+    print(
+        f"- {candidate['method']} | "
+        f"{candidate['config_id']} | "
+        f"{candidate['signal_mode']}"
+    )
+
+    print("\nGenerated files:")
+    print(f"- {finalization_summary['final_summary_file']}")
+    print(f"- {finalization_summary['final_report_file']}")
+    print(f"- {finalization_summary['final_locked_config_file']}")
+    print(f"- {finalization_summary['realtime_candidate_config_file']}")
+    print(f"- {Path(args.run_dir) / 'metadata' / 'finalization_summary.json'}")
 
 def main() -> None:
     args = parse_args()
@@ -194,6 +222,10 @@ def main() -> None:
     
     if args.mode == "test":
         run_test_mode(args)
+        return
+    
+    if args.mode == "finalize":
+        run_finalize_mode(args)
         return
 
     raise SystemExit(
